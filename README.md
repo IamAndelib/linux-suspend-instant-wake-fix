@@ -10,31 +10,31 @@ Suspend to RAM (S3) doesn't fail quietly — it wakes because some piece of
 hardware sent a wake signal and the kernel obeyed it, exactly as designed.
 Two components cause this far more often than anything else:
 
-- **A PCIe device sending a stale PME** (Power Management Event). The usual
-  source is the PCIe root port your NVMe SSD is plugged into: the port has
-  wake-up enabled by default, the NVMe fires a PME during an earlier
-  suspend/resume, and the signal gets left "stuck" asserted instead of
-  clearing. The next suspend, the kernel sees the stuck signal and pulls the
-  system straight back out of sleep.
+- **A PCIe root port with wake-up enabled.** Often it's the port your NVMe SSD
+  is plugged into, listed as `GPP0` on many Gigabyte B550 boards. Disabling
+  wake-up on that port often stops the instant resume. What triggers the wake isn't
+  proven: a stale PME (Power Management Event) is one possible explanation, but
+  the reports only show that the port is involved, not that the SSD is at fault.
 - **A USB (xHCI) controller failing to suspend cleanly.** Look for this in
   your logs:
   ```
   xhci_hcd 0000:02:00.0: xHC error in resume, USBSTS 0x401, Reinit
   ```
-  That's the USB controller failing its resume handshake and reinitializing.
-  Confirmed as a real, actively-discussed kernel regression:
-  [bugzilla.kernel.org #216470](https://bugzilla.kernel.org/show_bug.cgi?id=216470).
-  The error alone doesn't prove an instant wake, because some controllers log
-  it on every resume, even after hours of normal sleep. This tool only treats
-  it as evidence when it was logged during a sleep that lasted under 10 seconds.
+  That's the kernel resetting the USB controller on resume. The error alone
+  doesn't prove an instant wake, because some controllers log it on every
+  resume, even after hours of normal sleep. It was reported as a regression in
+  [bugzilla.kernel.org #216470](https://bugzilla.kernel.org/show_bug.cgi?id=216470),
+  which was closed in 2022: an AMD engineer explained that on that hardware only
+  the log message was new, not the behavior. This tool only treats the error as evidence when it
+  was logged during a sleep that lasted under 10 seconds.
 
 Both produce the same symptom: suspend, then near-instant resume, every time.
 It shows up across laptops with NVMe SSDs, AMD Ryzen desktops (B550/X670E
 boards come up constantly in bug reports, often right after a BIOS update),
 and all-in-ones where a USB touchscreen shares power with the display. It's
-not distro-specific — the same root cause is reported under Arch, Ubuntu,
-Fedora, and Mint, because it lives in the kernel's USB/PCI power management
-code. See [Related reading](#related-reading) below for the specific reports.
+not distro-specific — the same symptom is reported under Arch, Ubuntu,
+Fedora, and Mint. See [Related reading](#related-reading) below for the
+specific reports.
 
 ## What this tool does differently from a copy-pasted forum fix
 
@@ -124,7 +124,7 @@ This bug is order-dependent — one successful suspend doesn't prove anything:
   disabling wake-up isn't practical: `echo on | sudo tee
   /sys/bus/pci/devices/<addr>/power/control`, or the kernel parameter
   `nvme_core.default_ps_max_latency_us=0`. Trades a little idle power for
-  sidestepping the power-state transition that triggers the PME.
+  avoiding the SSD's deeper power states, which may or may not be involved.
 - In a minority of reports, some ACPI wake sources were disabled in both
   software and BIOS and the problem still didn't fully clear — a reminder
   that this occasionally sits below what the OS can control, and firmware
@@ -144,7 +144,7 @@ state the next time the device is reinitialized (typically next boot).
 
 - [Arch Linux forums: xhci_hcd xHC error in resume, USBSTS 0x401, Reinit](https://bbs.archlinux.org/viewtopic.php?id=300818)
 - [Ubuntu bug #2020176: system fails to suspend as it resumes immediately](https://bugs.launchpad.net/bugs/2020176)
-- [kernel.org Bugzilla #216470: xHC error in resume, USBSTS 0x401, Reinit](https://bugzilla.kernel.org/show_bug.cgi?id=216470)
+- [kernel.org Bugzilla #216470 (closed 2022): xHC error in resume, USBSTS 0x401, Reinit](https://bugzilla.kernel.org/show_bug.cgi?id=216470)
 - [Ubuntu bug #2002237: ASUS ROG STRIX X670E / Ryzen 9 7900X](https://bugs.launchpad.net/bugs/2002237)
 - [Linux Mint forums: Gigabyte B550 Aorus, fixed with a systemd service after a BIOS update](https://forums.linuxmint.com/viewtopic.php?t=429873)
 - [Unraid forums: USB xHC error in resume](https://forums.unraid.net/topic/143540-usb-xhc-error-in-resume/)
